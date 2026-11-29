@@ -7,7 +7,6 @@ use std::{
     fs,
     io::BufWriter,
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 
 use image::{
@@ -16,7 +15,6 @@ use image::{
     imageops::{self, FilterType},
 };
 use rayon::prelude::*;
-use regex::Regex;
 
 use crate::{
     color::{Gradient, Rgb},
@@ -39,12 +37,78 @@ const BLACKLIST_EXCEPTION: &str = "icons/graphic/lock";
 
 const IMAGE_SET_TABLES: [&str; 3] = ["assets_1x", "assets_2x", "assets_3x"];
 
-static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\['([^']+)'\]\s*=\s*\{\s*ImageRectOffset\s*=\s*Vector2\.new\((\d+),\s*(\d+)\)\s*,\s*ImageRectSize\s*=\s*Vector2\.new\((\d+),\s*(\d+)\)\s*,\s*ImageSet\s*=\s*'([^']+)'",
-    )
-    .expect("valid sprite regex")
-});
+/// Reads `GetImageSetData.lua` entries, whitespace-tolerant:
+/// `['name'] = { ImageRectOffset = Vector2.new(x, y), ImageRectSize = Vector2.new(w, h), ImageSet = 'set' }`
+struct Cursor<'a> {
+    text: &'a str,
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn token(&mut self, token: &str) -> Option<()> {
+        self.pos += self.text[self.pos..].len() - self.text[self.pos..].trim_start().len();
+        self.text[self.pos..].starts_with(token).then(|| self.pos += token.len())
+    }
+
+    fn quoted_rest(&mut self) -> Option<&'a str> {
+        let len = self.text[self.pos..].find('\'')?;
+        let value = &self.text[self.pos..self.pos + len];
+        self.pos += len + 1;
+        (!value.is_empty()).then_some(value)
+    }
+
+    fn number(&mut self) -> Option<u32> {
+        self.token("")?;
+        let digits = self.text[self.pos..].bytes().take_while(u8::is_ascii_digit).count();
+        let value = &self.text[self.pos..self.pos + digits];
+        self.pos += digits;
+        (digits > 0).then(|| value.parse().unwrap_or(0))
+    }
+
+    fn vector(&mut self, field: &str) -> Option<(u32, u32)> {
+        self.token(field)?;
+        self.token("=")?;
+        self.token("Vector2.new(")?;
+        let x = self.number()?;
+        self.token(",")?;
+        let y = self.number()?;
+        self.token(")")?;
+        Some((x, y))
+    }
+
+    fn entry(&mut self) -> Option<(Sprite, &'a str)> {
+        self.token("['")?;
+        let name = self.quoted_rest()?;
+        self.token("]")?;
+        self.token("=")?;
+        self.token("{")?;
+        let (x, y) = self.vector("ImageRectOffset")?;
+        self.token(",")?;
+        let (w, h) = self.vector("ImageRectSize")?;
+        self.token(",")?;
+        self.token("ImageSet")?;
+        self.token("=")?;
+        self.token("'")?;
+        let set = self.quoted_rest()?;
+        Some((Sprite { name: name.to_string(), x, y, w, h }, set))
+    }
+}
+
+fn sprite_entries(text: &str) -> impl Iterator<Item = (Sprite, &str)> {
+    let mut pos = 0;
+    std::iter::from_fn(move || {
+        while let Some(offset) = text[pos..].find("['") {
+            let start = pos + offset;
+            let mut cursor = Cursor { text, pos: start };
+            if let Some(entry) = cursor.entry() {
+                pos = cursor.pos;
+                return Some(entry);
+            }
+            pos = start + 2;
+        }
+        None
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct Fill {
@@ -216,17 +280,8 @@ pub fn parse_image_set_data(lua_path: &Path) -> Result<Vec<(PathBuf, Vec<Sprite>
             continue;
         };
 
-        for cap in ENTRY.captures_iter(&text[open + 1..close]) {
-            let num = |i: usize| cap[i].parse::<u32>().unwrap_or(0);
-            let sprite = Sprite {
-                name: cap[1].to_string(),
-                x: num(2),
-                y: num(3),
-                w: num(4),
-                h: num(5),
-            };
-            let set = cap[6].to_string();
-            let slot = *index.entry(set.clone()).or_insert_with(|| {
+        for (sprite, set) in sprite_entries(&text[open + 1..close]) {
+            let slot = *index.entry(set.to_string()).or_insert_with(|| {
                 sheets.push((sheets_dir.join(format!("{set}.png")), Vec::new()));
                 sheets.len() - 1
             });
