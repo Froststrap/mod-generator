@@ -15,12 +15,18 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:clap"]
+cli = ["dep:clap", "standalone"]
 ffi = []
+
+standalone = ["download", "all-formats", "imagequant", "fast-zip"]
+download = ["dep:ureq"]
+all-formats = ["image/gif", "image/bmp"]
+imagequant = ["dep:imagequant"]
+fast-zip = ["zip/deflate-flate2-zlib-rs"]
 
 [dependencies]
 clipper2-rust = "1.2"
-imagequant = "4"
+imagequant = { version = "4", optional = true }
 walkdir = "2"
 kurbo = "0.11"
 log = "0.4"
@@ -28,8 +34,8 @@ rayon = "1"
 skrifa = "0.33.2"
 read-fonts = "0.31.3"
 write-fonts = "0.39.1"
-ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
-zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"], optional = true }
+zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
@@ -41,4 +47,4 @@ optional = true
 [dependencies.image]
 version = "0.25"
 default-features = false
-features = ["png", "jpeg", "gif", "bmp", "webp"]
+features = ["png", "jpeg", "webp"]

@@ -8,13 +8,12 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     env, fs,
     hash::Hasher,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     sync::{
         Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
 };
 
 use rayon::prelude::*;
@@ -33,6 +32,7 @@ use crate::{
 
 pub const DEFAULT_DOMAIN: &str = "roblox.com";
 
+#[cfg(feature = "download")]
 const PACKAGE_CDN: &str = "https://setup.rbxcdn.com";
 const EMBEDDED_MAPPINGS: &str = include_str!("../assets/mappings.json");
 const FONT_CACHE_LIMIT: usize = 16;
@@ -165,6 +165,12 @@ pub struct GenerateConfig {
     /// Recorded as `FroststrapVersion` in `info.json`.
     #[serde(default)]
     pub generator_version: Option<String>,
+    /// Roblox version to build against, e.g. `0.700.0.7000123`. Fetched when absent (needs `download`).
+    #[serde(default)]
+    pub roblox_version: Option<String>,
+    /// Its `version-...` hash. Without `download`, the packages for it must already be in `cache_dir`.
+    #[serde(default)]
+    pub version_hash: Option<String>,
 }
 
 fn default_domain() -> String {
@@ -212,105 +218,192 @@ fn is_safe_component(c: &str) -> bool {
     !c.is_empty() && c != "." && c != ".." && !c.contains(['/', '\\', ':'])
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(300)))
-        .build()
-        .into()
+fn cached_package(cache_dir: &Path, hash: &str, kind: &str) -> PathBuf {
+    cache_dir.join(format!("{kind}-{hash}.zip"))
 }
 
-fn client_version(agent: &ureq::Agent, domain: &str) -> Result<ClientVersion> {
-    if !domain
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-    {
-        return Err(Error::Config(format!("invalid domain '{domain}'")));
+fn is_cached(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() > 0)
+}
+
+fn resolve_version(cfg: &GenerateConfig) -> Result<ClientVersion> {
+    if let (Some(version), Some(hash)) = (&cfg.roblox_version, &cfg.version_hash) {
+        return Ok(ClientVersion {
+            version: version.clone(),
+            client_version_upload: hash.clone(),
+        });
     }
-    let url = format!("https://clientsettingscdn.{domain}/v2/client-version/WindowsStudio64");
-    let fail = |reason: String| Error::Download {
-        url: url.clone(),
-        reason,
+
+    #[cfg(feature = "download")]
+    return download::client_version(&cfg.domain);
+
+    #[cfg(not(feature = "download"))]
+    Err(Error::Config(
+        "robloxVersion and versionHash are required in builds without the download feature".into(),
+    ))
+}
+
+#[cfg(not(feature = "download"))]
+fn fetch_packages(cfg: &GenerateConfig, hash: &str, progress: &(dyn Fn(Progress) + Sync)) -> Result<Vec<PathBuf>> {
+    let zips: Vec<PathBuf> = PACKAGES
+        .iter()
+        .map(|(kind, _)| {
+            let path = cached_package(&cfg.cache_dir, hash, kind);
+            if is_cached(&path) {
+                Ok(path)
+            } else {
+                Err(Error::Config(format!(
+                    "{} isn't cached, and this build can't download it",
+                    path.display()
+                )))
+            }
+        })
+        .collect::<Result<_>>()?;
+    let size = zips.iter().map(|p| fs::metadata(p).map_or(0, |m| m.len())).sum();
+    Tracker::start(progress, Stage::Downloading, size).advance(size);
+    Ok(zips)
+}
+
+#[cfg(feature = "download")]
+use download::fetch_packages;
+
+#[cfg(feature = "download")]
+mod download {
+    use std::{
+        fs,
+        io::{Read, Write},
+        path::{Path, PathBuf},
+        time::Duration,
     };
-    let body = agent
-        .get(&url)
-        .call()
-        .map_err(|e| fail(e.to_string()))?
-        .body_mut()
-        .read_to_string()
-        .map_err(|e| fail(e.to_string()))?;
-    serde_json::from_str(&body).map_err(|e| fail(e.to_string()))
-}
 
-enum Package {
-    Cached(PathBuf),
-    Fetch {
-        path: PathBuf,
-        url: String,
-        response: ureq::http::Response<ureq::Body>,
-    },
-}
+    use rayon::prelude::*;
 
-impl Package {
-    fn size(&self) -> u64 {
-        match self {
-            Package::Cached(path) => fs::metadata(path).map_or(0, |m| m.len()),
-            Package::Fetch { response, .. } => response.body().content_length().unwrap_or(0),
-        }
-    }
-}
+    use super::{
+        ClientVersion, GenerateConfig, PACKAGE_CDN, PACKAGES, Progress, Stage, Tracker, cached_package, is_cached,
+    };
+    use crate::error::{Error, IoContext, Result};
 
-fn open_package(agent: &ureq::Agent, cache_dir: &Path, hash: &str, kind: &str) -> Result<Package> {
-    let path = cache_dir.join(format!("{kind}-{hash}.zip"));
-    if fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
-        return Ok(Package::Cached(path));
+    fn agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(300)))
+            .build()
+            .into()
     }
 
-    let url = format!("{PACKAGE_CDN}/version-{hash}-{kind}.zip");
-    let response = agent.get(&url).call().map_err(|e| Error::Download {
-        url: url.clone(),
-        reason: e.to_string(),
-    })?;
-    Ok(Package::Fetch {
-        path,
-        url,
-        response,
-    })
-}
-
-fn download_package(package: Package, tracker: &Tracker) -> Result<PathBuf> {
-    let (path, url, response) = match package {
-        Package::Cached(path) => {
-            tracker.advance(fs::metadata(&path).map_or(0, |m| m.len()));
-            return Ok(path);
+    pub(super) fn client_version(domain: &str) -> Result<ClientVersion> {
+        if !domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        {
+            return Err(Error::Config(format!("invalid domain '{domain}'")));
         }
-        Package::Fetch {
+        let url = format!("https://clientsettingscdn.{domain}/v2/client-version/WindowsStudio64");
+        let fail = |reason: String| Error::Download {
+            url: url.clone(),
+            reason,
+        };
+        let body = agent()
+            .get(&url)
+            .call()
+            .map_err(|e| fail(e.to_string()))?
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| fail(e.to_string()))?;
+        serde_json::from_str(&body).map_err(|e| fail(e.to_string()))
+    }
+
+    enum Package {
+        Cached(PathBuf),
+        Fetch {
+            path: PathBuf,
+            url: String,
+            response: ureq::http::Response<ureq::Body>,
+        },
+    }
+
+    impl Package {
+        fn size(&self) -> u64 {
+            match self {
+                Package::Cached(path) => fs::metadata(path).map_or(0, |m| m.len()),
+                Package::Fetch { response, .. } => response.body().content_length().unwrap_or(0),
+            }
+        }
+    }
+
+    fn open_package(agent: &ureq::Agent, cache_dir: &Path, hash: &str, kind: &str) -> Result<Package> {
+        let path = cached_package(cache_dir, hash, kind);
+        if is_cached(&path) {
+            return Ok(Package::Cached(path));
+        }
+
+        let url = format!("{PACKAGE_CDN}/version-{hash}-{kind}.zip");
+        let response = agent.get(&url).call().map_err(|e| Error::Download {
+            url: url.clone(),
+            reason: e.to_string(),
+        })?;
+        Ok(Package::Fetch {
             path,
             url,
             response,
-        } => (path, url, response),
-    };
-    let fail = |reason: String| Error::Download {
-        url: url.clone(),
-        reason,
-    };
-
-    let part = path.with_extension("zip.part");
-    let mut file = fs::File::create(&part).at(&part)?;
-    let mut reader = response.into_body().into_reader();
-    let mut buf = vec![0; 64 * 1024];
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| fail(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        file.write_all(&buf[..n]).at(&part)?;
-        tracker.advance(n as u64);
+        })
     }
-    drop(file);
-    fs::rename(&part, &path).at(&path)?;
 
-    log::info!("Downloaded {}", path.display());
-    Ok(path)
+    fn download_package(package: Package, tracker: &Tracker) -> Result<PathBuf> {
+        let (path, url, response) = match package {
+            Package::Cached(path) => {
+                tracker.advance(fs::metadata(&path).map_or(0, |m| m.len()));
+                return Ok(path);
+            }
+            Package::Fetch {
+                path,
+                url,
+                response,
+            } => (path, url, response),
+        };
+        let fail = |reason: String| Error::Download {
+            url: url.clone(),
+            reason,
+        };
+
+        let part = path.with_extension("zip.part");
+        let mut file = fs::File::create(&part).at(&part)?;
+        let mut reader = response.into_body().into_reader();
+        let mut buf = vec![0; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| fail(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n]).at(&part)?;
+            tracker.advance(n as u64);
+        }
+        drop(file);
+        fs::rename(&part, &path).at(&path)?;
+
+        log::info!("Downloaded {}", path.display());
+        Ok(path)
+    }
+
+    pub(super) fn fetch_packages(
+        cfg: &GenerateConfig,
+        hash: &str,
+        progress: &(dyn Fn(Progress) + Sync),
+    ) -> Result<Vec<PathBuf>> {
+        let agent = agent();
+        let packages: Vec<Package> = PACKAGES
+            .par_iter()
+            .map(|(kind, _)| open_package(&agent, &cfg.cache_dir, hash, kind))
+            .collect::<Result<_>>()?;
+        let tracker = Tracker::start(
+            progress,
+            Stage::Downloading,
+            packages.iter().map(Package::size).sum(),
+        );
+        packages
+            .into_par_iter()
+            .map(|package| download_package(package, &tracker))
+            .collect()
+    }
 }
 
 fn prune_packages(cache_dir: &Path, hash: &str) {
@@ -687,8 +780,7 @@ pub fn generate(cfg: &GenerateConfig, progress: &(dyn Fn(Progress) + Sync)) -> R
         total: 0,
     });
     fs::create_dir_all(&cfg.cache_dir).at(&cfg.cache_dir)?;
-    let agent = agent();
-    let version = client_version(&agent, &cfg.domain)?;
+    let version = resolve_version(cfg)?;
     let hash = version
         .client_version_upload
         .trim_start_matches("version-")
@@ -699,19 +791,7 @@ pub fn generate(cfg: &GenerateConfig, progress: &(dyn Fn(Progress) + Sync)) -> R
             version.client_version_upload
         )));
     }
-    let packages: Vec<Package> = PACKAGES
-        .par_iter()
-        .map(|(kind, _)| open_package(&agent, &cfg.cache_dir, &hash, kind))
-        .collect::<Result<_>>()?;
-    let tracker = Tracker::start(
-        progress,
-        Stage::Downloading,
-        packages.iter().map(Package::size).sum(),
-    );
-    let zips: Vec<PathBuf> = packages
-        .into_par_iter()
-        .map(|package| download_package(package, &tracker))
-        .collect::<Result<_>>()?;
+    let zips = fetch_packages(cfg, &hash, progress)?;
     prune_packages(&cfg.cache_dir, &hash);
 
     clear_output(&cfg.output)?;

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::{collections::BTreeMap, path::Path};
+#[cfg(not(feature = "imagequant"))]
+use std::collections::HashMap;
 
 use image::imageops::FilterType;
 
@@ -82,6 +84,7 @@ pub fn mask_contours(path: &Path, bbox: BBox) -> Vec<Contour> {
     if merged.is_empty() { rects } else { merged }
 }
 
+#[cfg(feature = "imagequant")]
 fn quantize(r: &Raster, max_colors: u8) -> Option<(Vec<Rgb>, Vec<u8>)> {
     let pixels: Vec<imagequant::RGBA> =
         r.px.iter().map(|p| imagequant::RGBA::new(p[0], p[1], p[2], 255)).collect();
@@ -92,6 +95,75 @@ fn quantize(r: &Raster, max_colors: u8) -> Option<(Vec<Rgb>, Vec<u8>)> {
     res.set_dithering_level(0.0).ok()?;
     let (pal, idx) = res.remapped(&mut img).ok()?;
     Some((pal.iter().map(|c| [c.r, c.g, c.b]).collect(), idx))
+}
+
+/// Median cut: keep splitting the box of colours with the widest channel at its median.
+#[cfg(not(feature = "imagequant"))]
+fn quantize(r: &Raster, max_colors: u8) -> Option<(Vec<Rgb>, Vec<u8>)> {
+    fn widest(colors: &[Rgb]) -> (usize, u8) {
+        (0..3)
+            .map(|ch| {
+                let (lo, hi) = colors
+                    .iter()
+                    .fold((u8::MAX, u8::MIN), |(lo, hi), c| (lo.min(c[ch]), hi.max(c[ch])));
+                (ch, hi.saturating_sub(lo))
+            })
+            .max_by_key(|&(_, range)| range)
+            .unwrap_or((0, 0))
+    }
+
+    // only colours that get drawn compete for the palette
+    let opaque: Vec<Rgb> = r.px.iter().filter(|p| p[3] >= OPAQUE).map(|p| [p[0], p[1], p[2]]).collect();
+    if opaque.is_empty() {
+        return None;
+    }
+
+    let max = usize::from(max_colors).clamp(2, 256);
+    let mut boxes: Vec<Vec<Rgb>> = vec![opaque];
+
+    while boxes.len() < max {
+        let Some((i, ch)) = boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.len() > 1)
+            .map(|(i, b)| (i, widest(b)))
+            .filter(|(_, (_, range))| *range > 0)
+            .max_by_key(|(_, (_, range))| *range)
+            .map(|(i, (ch, _))| (i, ch))
+        else {
+            break;
+        };
+
+        let mut lower = boxes.swap_remove(i);
+        lower.sort_unstable_by_key(|c| c[ch]);
+        let upper = lower.split_off(lower.len() / 2);
+        boxes.push(lower);
+        boxes.push(upper);
+    }
+
+    let palette: Vec<Rgb> = boxes
+        .iter()
+        .map(|b| {
+            let sum = b.iter().fold([0u64; 3], |s, c| [s[0] + u64::from(c[0]), s[1] + u64::from(c[1]), s[2] + u64::from(c[2])]);
+            let n = b.len() as u64;
+            [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
+        })
+        .collect();
+
+    let mut nearest: HashMap<Rgb, u8> = HashMap::new();
+    let idx = r
+        .px
+        .iter()
+        .map(|p| {
+            let c = [p[0], p[1], p[2]];
+            *nearest.entry(c).or_insert_with(|| {
+                let distance = |q: &Rgb| (0..3).map(|i| (i32::from(c[i]) - i32::from(q[i])).pow(2)).sum::<i32>();
+                (0..palette.len()).min_by_key(|&i| distance(&palette[i])).unwrap_or(0) as u8
+            })
+        })
+        .collect();
+
+    Some((palette, idx))
 }
 
 pub fn color_layers(path: &Path, bbox: BBox, max_colors: u8) -> Vec<(Rgb, Vec<Contour>)> {

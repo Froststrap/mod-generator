@@ -156,6 +156,8 @@ fn run_generate(args: GenerateArgs) -> Result<bool> {
         custom_spinner: args.spinner,
         mappings,
         generator_version: None,
+        roblox_version: None,
+        version_hash: None,
     };
 
     let current = std::sync::Mutex::new(None);
