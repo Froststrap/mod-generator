@@ -236,6 +236,80 @@ pub unsafe extern "C" fn recolor_sprite_sheets(
     }
 }
 
+fn run_and_release<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    pin_allocator_thresholds();
+
+    let mut work = Some(work);
+
+    let result = rayon::ThreadPoolBuilder::new()
+        .thread_name(|i| format!("mod-generator-{i}"))
+        .build_scoped(|thread| thread.run(), |pool| {
+            let work = work.take().expect("the pool runs the work once");
+            pool.install(work)
+        });
+
+    let result = match result {
+        Ok(result) => result,
+        Err(e) => {
+            log::warn!("Couldn't start dedicated worker threads, using the shared pool: {e}");
+            let work = work.take().expect("the work didn't run on the failed pool");
+            work()
+        }
+    };
+
+    release_freed_memory();
+    result
+}
+
+fn pin_allocator_thresholds() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        use std::sync::Once;
+
+        const M_TRIM_THRESHOLD: c_int = -1;
+        const M_MMAP_THRESHOLD: c_int = -3;
+        const THRESHOLD: c_int = 128 * 1024;
+
+        unsafe extern "C" {
+            fn mallopt(param: c_int, value: c_int) -> c_int;
+        }
+
+        static PINNED: Once = Once::new();
+        PINNED.call_once(|| unsafe {
+            mallopt(M_MMAP_THRESHOLD, THRESHOLD);
+            mallopt(M_TRIM_THRESHOLD, THRESHOLD);
+        });
+    }
+}
+
+fn release_freed_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> c_int;
+        }
+        unsafe { malloc_trim(0) };
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+    }
+
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetProcessHeap() -> *mut std::ffi::c_void;
+            fn HeapCompact(heap: *mut std::ffi::c_void, flags: u32) -> usize;
+        }
+        unsafe { HeapCompact(GetProcessHeap(), 0) };
+    }
+}
+
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::new(CString::default());
 }
@@ -282,7 +356,7 @@ pub unsafe extern "C" fn generate_mod(
         }
     };
 
-    match generate(&config, &report) {
+    match run_and_release(|| generate(&config, &report)) {
         Ok(generated) => {
             log::info!(
                 "Generated mod for Roblox {} ({})",
