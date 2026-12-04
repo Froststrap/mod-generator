@@ -11,7 +11,7 @@ use std::{
 };
 
 use clap::{Args, Parser, Subcommand};
-use mod_generator::{
+use modgenerator::{
     color::Gradient,
     data_types::Bootstrapper,
     error::{Error, IoContext, Result},
@@ -46,7 +46,7 @@ impl log::Log for ConsoleLogger {
 static LOGGER: ConsoleLogger = ConsoleLogger;
 
 #[derive(Parser, Debug)]
-#[command(name = "mod_generator")]
+#[command(name = "modgenerator")]
 #[command(version = "3.0")]
 #[command(about = "Generates mods", long_about = None)]
 struct Cli {

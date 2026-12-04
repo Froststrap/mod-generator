@@ -28,7 +28,7 @@ You can also use it standalone by [building it from source](#building-from-sourc
  - `--cache-dir`: [OPTIONAL] where downloaded packages and generated fonts are cached (defaults to your platform's cache directory).
 
 ```
-mod-generator generate --color 0:FF0000,1:0000FF --angle 90 --cursors --zip MyMod.zip
+modgenerator generate --color 0:FF0000,1:0000FF --angle 90 --cursors --zip MyMod.zip
 ```
 
 #### `fonts`: recolour BuilderIcons fonts only
@@ -39,7 +39,7 @@ mod-generator generate --color 0:FF0000,1:0000FF --angle 90 --cursors --zip MyMo
  - `--max-colors`: [OPTIONAL] maximum number of colours to take from images given in `--image-map`.
 
 ```
-mod-generator fonts --bootstrapper Fishstrap --path "C:\Users\User\AppData\Local\Froststrap\Versions\version-5aed1822f52c4b03\ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font" --color FF0000
+modgenerator fonts --bootstrapper Fishstrap --path "C:\Users\User\AppData\Local\Froststrap\Versions\version-5aed1822f52c4b03\ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font" --color FF0000
 ```
 
 ### Building from source
@@ -49,7 +49,7 @@ cd mod-generator
 cargo build --release
 ```
 
-The binary is written to `target/release/mod-generator`.
+The binary is written to `target/release/modgenerator`.
 
 To build only the library with its C ABI (as Froststrap does), run:
 ```

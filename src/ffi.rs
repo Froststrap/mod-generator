@@ -242,7 +242,7 @@ fn run_and_release<R: Send>(work: impl FnOnce() -> R + Send) -> R {
     let mut work = Some(work);
 
     let result = rayon::ThreadPoolBuilder::new()
-        .thread_name(|i| format!("mod-generator-{i}"))
+        .thread_name(|i| format!("modgenerator-{i}"))
         .build_scoped(|thread| thread.run(), |pool| {
             let work = work.take().expect("the pool runs the work once");
             pool.install(work)

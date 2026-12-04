@@ -502,7 +502,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mod-generator"
+name = "modgenerator"
 version = "3.0.0"
 dependencies = [
  "clap",
