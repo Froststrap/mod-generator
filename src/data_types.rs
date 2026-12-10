@@ -14,32 +14,20 @@ use std::{
 use crate::error::{Error, IoContext, Result};
 
 const ROOT_SUBPATH: [&str; 6] = [
-    "ExtraContent", "LuaPackages", "Packages", "_Index", "BuilderIcons", "BuilderIcons",
+    "ExtraContent",
+    "LuaPackages",
+    "Packages",
+    "_Index",
+    "BuilderIcons",
+    "BuilderIcons",
 ];
 
-const BUILDER_ICONS_JSON: &str = r#"{
-    "name": "Builder Icons",
-    "loadStrategy": "sameFamilyOnly",
-    "faces": [
-        {
-            "name": "Regular",
-            "weight": 400,
-            "style": "normal",
-            "assetId": "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Regular.otf"
-        },
-        {
-            "name": "Bold",
-            "weight": 700,
-            "style": "normal",
-            "assetId": "rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/Font/BuilderIcons-Filled.otf"
-        }
-    ]
-}"#;
+const BUILDER_ICONS_JSON: &str = include_str!("../resources/builder_icons.json");
 
 #[derive(Clone, Debug, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum Bootstrapper {
-    Bloxstrap,
+    Corestrap,
     Fishstrap,
     Froststrap,
     Luczystrap,
@@ -49,7 +37,11 @@ pub enum Bootstrapper {
 
 impl Default for Bootstrapper {
     fn default() -> Self {
-        if cfg!(target_os = "linux") { Self::Sober } else { Self::Froststrap }
+        if cfg!(target_os = "linux") {
+            Self::Sober
+        } else {
+            Self::Froststrap
+        }
     }
 }
 
@@ -57,7 +49,7 @@ impl Display for Bootstrapper {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         use Bootstrapper::*;
         f.write_str(match self {
-            Bloxstrap => "Bloxstrap",
+            Corestrap => "Bloxstrap",
             Fishstrap => "Fishstrap",
             Froststrap => "Froststrap",
             Luczystrap => "Luczystrap",
@@ -90,8 +82,7 @@ impl FontDir {
         if bootstrapper != Bootstrapper::Sober {
             return None;
         }
-        let base = env::home_dir()?
-            .join(".var/app/org.vinegarhq.Sober/data/sober/asset_overlay");
+        let base = env::home_dir()?.join(".var/app/org.vinegarhq.Sober/data/sober/asset_overlay");
         Some(Self::from_base(base))
     }
 
