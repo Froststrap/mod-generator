@@ -49,7 +49,7 @@ impl Display for Bootstrapper {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         use Bootstrapper::*;
         f.write_str(match self {
-            Corestrap => "Bloxstrap",
+            Corestrap => "Corestrap",
             Fishstrap => "Fishstrap",
             Froststrap => "Froststrap",
             Luczystrap => "Luczystrap",

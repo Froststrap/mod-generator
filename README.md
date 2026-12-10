@@ -1,13 +1,15 @@
-The mod generator repository for [Froststrap](https://github.com/Froststrap/Froststrap)
+# Mod Generator
+
+Repository for [Froststrap](https://github.com/Froststrap/Froststrap)
 
 >[!NOTE]
 > Now with gradient support! (as 2.0)
 
-
 ### Requirements
  - Rust 2024
  
-### Usage
+l### Usage
+
 The mod generator builds a complete colour mod: it downloads the current Roblox assets, recolours the UI textures, sprite sheets and BuilderIcons fonts, and writes a mod folder (and optionally a zip) ready to drop into your bootstrapper's modifications folder.
 
 To get the most seamless experience, it is recommended to use [Froststrap](https://github.com/Froststrap/Froststrap) for zero hassle and extra options such as previewing. Froststrap links this crate directly as a library.
@@ -34,12 +36,12 @@ modgenerator generate --color 0:FF0000,1:0000FF --angle 90 --cursors --zip MyMod
 #### `fonts`: recolour BuilderIcons fonts only
  - `--path`: directory containing the fonts, normally `ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font\` inside a Roblox version folder.
  - `--color`, `--angle`, `--bands`, `--image-map`, `--skip-glyphs`: as above.
- - `--bootstrapper`: [OPTIONAL] `Bloxstrap`, `Fishstrap`, `Froststrap`, `Luczystrap`, `Lunastrap` or `Sober`, to install the fonts into that bootstrapper's mods.
+ - `--bootstrapper`: [OPTIONAL] `Corestrap`, `Fishstrap`, `Froststrap`, `Luczystrap`, `Lunastrap` or `Sober`, to install the fonts into that bootstrapper's mods.
  - `--skip-color-matching`: [OPTIONAL] don't colour-match glyphs to the images given in `--image-map`.
  - `--max-colors`: [OPTIONAL] maximum number of colours to take from images given in `--image-map`.
 
 ```
-modgenerator fonts --bootstrapper Fishstrap --path "C:\Users\User\AppData\Local\Froststrap\Versions\version-5aed1822f52c4b03\ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font" --color FF0000
+modgenerator fonts --bootstrapper Fishstrap --path "<LocalAppData>\Froststrap\Versions\version-5aed1822f52c4b03\ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font" --color FF0000
 ```
 
 ### Building from source
