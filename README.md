@@ -8,7 +8,7 @@ Repository for [Froststrap](https://github.com/Froststrap/Froststrap)
 ### Requirements
  - Rust 2024
  
-l### Usage
+### Usage
 
 The mod generator builds a complete colour mod: it downloads the current Roblox assets, recolours the UI textures, sprite sheets and BuilderIcons fonts, and writes a mod folder (and optionally a zip) ready to drop into your bootstrapper's modifications folder.
 
