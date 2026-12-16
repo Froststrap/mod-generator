@@ -1,59 +1,89 @@
 # Mod Generator
 
-Repository for [Froststrap](https://github.com/Froststrap/Froststrap)
+This is the mod generator used by [Froststrap](https://github.com/Froststrap/Froststrap).
+It makes colour mods for Roblox: it downloads the current Roblox assets, recolours the UI textures,
+sprite sheets and fonts, then creates the mod to a location.
 
->[!NOTE]
-> Now with gradient support! (as 2.0)
+> [!NOTE]
+> Gradient support is in as of 2.0.
 
-### Requirements
- - Rust 2024
- 
-### Usage
+## Requirements
 
-The mod generator builds a complete colour mod: it downloads the current Roblox assets, recolours the UI textures, sprite sheets and BuilderIcons fonts, and writes a mod folder (and optionally a zip) ready to drop into your bootstrapper's modifications folder.
+- Rust 2024
 
-To get the most seamless experience, it is recommended to use [Froststrap](https://github.com/Froststrap/Froststrap) for zero hassle and extra options such as previewing. Froststrap links this crate directly as a library.
+## Usage
 
-You can also use it standalone by [building it from source](#building-from-source) and running it in a terminal. Prebuilt releases are paused for now; the existing releases are the old Python version, which older Froststrap builds still depend on.
+The easiest way to use this is through [Froststrap](https://github.com/Froststrap/Froststrap) itself.
+Froststrap links this crate directly as a library, so you get the whole thing without dealing with a terminal,
+plus extras like previewing your mod.
 
-#### `generate`: build a complete mod
- - `--color`: a hex colour (`FF0000`), a list of hex colours spread evenly as a gradient (`FF0000,0000FF`), or explicit stops (`0:FF0000,0.5:00FF00,1:0000FF`).
- - `--angle`: gradient angle in degrees.
- - `--bands`: number of gradient bands in the fonts; more bands is smoother but slower.
- - `--output`: directory to write the mod to (default `mod`).
- - `--zip`: [OPTIONAL] also write the mod as a zip to this path.
- - `--cursors`, `--shiftlock`, `--emote-wheel`: [OPTIONAL] also recolour the cursors, shift-lock cursor and emote wheel.
- - `--logo`, `--spinner`: [OPTIONAL] images to replace the Roblox logo and loading spinner with.
- - `--image-map`: [OPTIONAL] comma-separated map of glyph to image, e.g. `tilt:C:/img.png,another:img2.png`.
- - `--skip-glyphs`: [OPTIONAL] comma-separated glyphs to leave uncoloured, e.g. `play-large,play-small`.
- - `--mappings`: [OPTIONAL] JSON file of textures to recolour, replacing the built-in set.
- - `--cache-dir`: [OPTIONAL] where downloaded packages and generated fonts are cached (defaults to your platform's cache directory).
+If you'd rather run it standalone, build it from source (see [below](#building-from-source)) and use one of the commands underneath.
+There aren't any prebuilt releases right now, since the old releases on GitHub are the Python version that older Froststrap builds still use.
+
+### `generate`
+
+Builds a full mod, including the zip file if you ask for one.
 
 ```
 modgenerator generate --color 0:FF0000,1:0000FF --angle 90 --cursors --zip MyMod.zip
 ```
 
-#### `fonts`: recolour BuilderIcons fonts only
- - `--path`: directory containing the fonts, normally `ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font\` inside a Roblox version folder.
- - `--color`, `--angle`, `--bands`, `--image-map`, `--skip-glyphs`: as above.
- - `--bootstrapper`: [OPTIONAL] `Corestrap`, `Fishstrap`, `Froststrap`, `Luczystrap`, `Lunastrap` or `Sober`, to install the fonts into that bootstrapper's mods.
- - `--skip-color-matching`: [OPTIONAL] don't colour-match glyphs to the images given in `--image-map`.
- - `--max-colors`: [OPTIONAL] maximum number of colours to take from images given in `--image-map`.
+`--color` is the only one you have to pass. Everything else is optional and has a sensible default.
+
+**Colour and gradients**
+
+- `--color` (required): a hex colour like `FF0000`, a list of hex colours to spread into a gradient like `FF0000,0000FF`, or gradient stops like `0:FF0000,0.5:00FF00,1:0000FF`.
+- `--angle`: gradient angle in degrees. Defaults to `0`.
+- `--bands`: how many gradient bands to use in the fonts. More bands looks smoother but takes longer. By default it's worked out from the number of colour stops.
+
+**Output**
+
+- `--output`: folder to write the mod to. Defaults to `mod`.
+- `--zip`: also save the mod as a zip at this path.
+- `--cache-dir`: where to keep downloaded packages and generated fonts. Defaults to your platform's cache folder.
+
+**Extra stuff you can recolour**
+
+- `--cursors`: recolour the mouse cursors too.
+- `--shiftlock`: recolour the Shift Lock cursor too.
+- `--emote-wheel`: recolour the emote wheel too.
+- `--logo`: image to use instead of the Roblox logo sprite.
+- `--spinner`: image to use instead of the loading spinner.
+
+**Font/image tweaks**
+
+- `--image-map`: match a glyph to an image, e.g. `tilt:C:/img.png,another:img2.png`.
+- `--skip-glyphs`: glyphs to leave uncoloured, e.g. `play-large,play-small`.
+- `--mappings`: JSON file of textures to recolour, which replaces the built-in list.
+
+### `fonts`
+
+Only recolours BuilderIcons fonts, without downloading or building a full mod.
 
 ```
 modgenerator fonts --bootstrapper Fishstrap --path "<LocalAppData>\Froststrap\Versions\version-5aed1822f52c4b03\ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font" --color FF0000
 ```
 
-### Building from source
+- `--path` (required): folder with the fonts in it. Normally that's `ExtraContent\LuaPackages\Packages\_Index\BuilderIcons\BuilderIcons\Font\` inside a Roblox version folder.
+- `--color` (required): same as `--color` in `generate`.
+- `--angle`, `--bands`, `--image-map`, `--skip-glyphs`: same as in `generate`.
+- `--bootstrapper`: install the fonts into this bootstrapper's mods folder. Can be `Corestrap`, `Fishstrap`, `Froststrap`, `Luczystrap`, `Lunastrap` or `Sober`. Defaults to `Froststrap`, or `Sober` on Linux.
+- `--mod-name`: name to give the generated mod.
+- `--skip-color-matching`: don't try to match glyph colours to the images you passed in `--image-map`.
+- `--max-colors`: how many colours to take from `--image-map` images. Defaults to `64`.
+
+## Building from source
+
 ```
 git clone https://github.com/Froststrap/mod-generator.git
 cd mod-generator
-cargo build --release
+cargo b -r
 ```
 
-The binary is written to `target/release/modgenerator`.
+That puts the binary at `target/release/modgenerator`.
 
-To build only the library with its C ABI (as Froststrap does), run:
+If you only need the library with its C ABI (which is what Froststrap builds), run:
+
 ```
 cargo build --release --lib --no-default-features --features ffi
 ```
